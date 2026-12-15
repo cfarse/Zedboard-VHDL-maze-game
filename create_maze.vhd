@@ -38,7 +38,7 @@ entity create_maze is
         ball_reset     : in    std_logic;
         acc_x          : in    signed(15 downto 0);
         acc_y          : in    signed(15 downto 0);
-        timer_secs     : in    integer range 0 to 99;
+        timer_secs     : in    integer range 0 to 999;      --remaining time
         winner         : in    std_logic;
         level_won      : out   std_logic;
         hdmi_clk       : out   std_logic;
@@ -170,10 +170,31 @@ architecture rtl of create_maze is
                      level          : std_logic_vector(1 downto 0))
                      return boolean is
         variable cxi, cyi : integer;
+        variable y_ms : integer range -1024 to 1023;
+        variable prod : unsigned(31 downto 0);
         variable w        : std_logic := '1';
     begin
-        cxi := px / cell_w;
-        cyi := (py - MAZE_Y_START) / cell_h;
+        if px < 0 then
+            cxi := -1;
+        else
+            case cell_w is
+                when 64 => cxi := px / 64;
+                when 32 => cxi := px / 32;
+                when 16 => cxi := px / 16;
+            end case;
+        end if;
+        
+        if y_ms < 0 then
+            cyi := -1;
+        else
+            case cell_h is
+                when 41 => prod := to_unsigned(y_ms, 16) * to_unsigned(1599, 16);
+                when 22 => prod := to_unsigned(y_ms, 16) * to_unsigned(2979, 16);
+                when others => prod := to_unsigned(y_ms, 16) * to_unsigned(5958, 16);
+            end case;
+            cyi := to_integer(prod(31 downto 16));
+        end if;
+
         if cyi >= 0 and cyi < rows and cxi >= 0 and cxi < cols then
             case level is
                 when "00"   => w := EASY_M(cyi)(cxi);
@@ -183,6 +204,7 @@ architecture rtl of create_maze is
         end if;
         return w = '1';
     end function;
+
     ------------------------------------------------------------------
     -- Font 8x8
     ------------------------------------------------------------------
@@ -309,7 +331,7 @@ architecture rtl of create_maze is
     signal ball_vy_s      : integer range -4 to 4 := 0;
     signal ball_ax_s      : integer range -1 to 1 := 0;
     signal ball_ay_s      : integer range -1 to 1 := 0;
-    signal timer_secs_s   : integer range 0 to 99 := 0;
+    signal timer_secs_s   : integer range 0 to 999 := 0;
     signal winner_s       : std_logic := '0';
     signal blink_on_s     : std_logic := '1';
     signal sensor_fault_s : std_logic := '0';
@@ -338,7 +360,7 @@ architecture rtl of create_maze is
     signal ball_vy_meta      : integer range -4 to 4 := 0;
     signal ball_ax_meta      : integer range -1 to 1 := 0;
     signal ball_ay_meta      : integer range -1 to 1 := 0;
-    signal timer_secs_meta   : integer range 0 to 99 := 0;
+    signal timer_secs_meta   : integer range 0 to 999 := 0;
     signal winner_meta       : std_logic := '0';
     signal blink_on_meta     : std_logic := '1';
     signal sensor_fault_meta : std_logic := '0';
@@ -888,8 +910,9 @@ begin
                         when 19 => ch := CH_A +  4;  -- E
                         when 20 => ch := CH_COLON;
                         when 21 => ch := CH_SPACE;
-                        when 22 => ch := CH_0 + ((timer_secs_s/10) mod 10);
-                        when 23 => ch := CH_0 + (timer_secs_s mod 10);
+                        when 22 => ch := CH_0 + ((timer_secs_s/100) mod 10);
+                        when 23 => ch := CH_0 + ((timer_secs_s/10) mod 10);
+                        when 24 => ch := CH_0 + (timer_secs_s mod 10);
                         when others => ch := CH_SPACE;
                     end case;
                     use_text := true;
@@ -1142,7 +1165,7 @@ begin
 
             -- Applica testo sopra tutto
             if use_text and ch /= CH_SPACE then
-                bmp_row := FONT(ch, srow);
+                bmp_row := FONT(ch)(srow);
                 pix_bit := bmp_row(7 - scol);
                 if pix_bit = '1' then
                     if colorblind_s = '1' then

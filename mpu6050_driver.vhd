@@ -144,7 +144,7 @@ begin
                             i2c_restart_with_read <= '1';
                             i2c_start    <= '1';
                             i2c_rw       <= '0';
-                            i2c_data_in  <= x"3B";
+                            i2c_data_in  <= x"3B";      --ACCEL_XOUT_H, primo reg
                             i2c_more     <= '0';
                             state <= WR_WAIT_DONE;
                         end if;
@@ -203,10 +203,10 @@ begin
                         i2c_start <= '0';
                         i2c_restart_with_read <= '0';
                         i2c_tx_byte_2_en <= '0';
+                        i2c_more <= '0';
                         if err_count < ERR_THRESHOLD then
                             err_count <= err_count + 1;
-                        end if;
-                        if err_count >= ERR_THRESHOLD then
+                        else
                             sensor_fault <= '1';
                         end if;
                         if i2c_busy = '0' then

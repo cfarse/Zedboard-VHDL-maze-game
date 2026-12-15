@@ -26,8 +26,8 @@ use ieee.numeric_std.all;
 --============================================================================
 entity fsm_game is
     generic(
-        SYS_CLK_FREQ : integer := 100_000_000;   -- 100 MHz ZedBoard
-        GAME_TIME    : integer := 60             -- secondi per livello
+        SYS_CLK_FREQ : integer := 100_000_000;    -- 100 MHz ZedBoard
+        GAME_TIME    : integer := 120             -- secondi per livello
     );
     port(
         clk          : in  std_logic;
@@ -39,10 +39,6 @@ entity fsm_game is
         btn_home_raw       : in  std_logic;
         btn_colorblind_raw : in  std_logic;
         btn_physics_raw    : in  std_logic;
-
-        -- Joystick (solo per scorrere il menu' livelli)
-        joy_left     : in  std_logic;
-        joy_right    : in  std_logic;
 
         -- Bus I2C verso il MPU6050
         mpu_scl      : inout std_logic;
@@ -60,7 +56,7 @@ entity fsm_game is
 
         -- Debug
         dbg_state    : out std_logic_vector(1 downto 0);
-        dbg_timer    : out integer range 0 to 99;
+        dbg_timer    : out integer range 0 to 999;
         dbg_winner   : out std_logic
     );
 end entity;
@@ -92,7 +88,7 @@ architecture rtl of fsm_game is
     signal level_select : std_logic_vector(1 downto 0) := "00";
     signal physics_mode : std_logic_vector(1 downto 0) := "00";
     signal colorblind   : std_logic := '0';
-    signal timer_secs   : integer range 0 to 99 := GAME_TIME;
+    signal timer_secs   : integer range 0 to 999 := GAME_TIME;
     signal ball_enable  : std_logic := '0';
     signal ball_reset   : std_logic := '0';
     signal level_won    : std_logic;
@@ -122,11 +118,6 @@ architecture rtl of fsm_game is
 
     constant MPU_READ_INTERVAL : integer := SYS_CLK_FREQ / 50;
     signal mpu_cnt : integer range 0 to MPU_READ_INTERVAL := 0;
-
-    ------------------------------------------------------------------
-    -- Joystick edge detection
-    ------------------------------------------------------------------
-    signal joy_left_p, joy_right_p   : std_logic := '0';
 
     ------------------------------------------------------------------
     -- Reset sincronizzato
@@ -187,29 +178,6 @@ begin
             clk => clk, rst => rst_sync,
             btn_in => btn_physics_raw,
             btn_out => btn_physics, btn_pressed => btn_physics_p,
-            btn_released => open
-        );
-
-    ------------------------------------------------------------------
-    -- Edge detection del joystick
-    ------------------------------------------------------------------
-    u_deb_joy_left : entity work.Debounce
-        port map(
-            clk => clk,
-            rst => rst_sync,
-            btn_in => joy_left,
-            btn_out => open,
-            btn_pressed => joy_left_p,
-            btn_released => open
-        );
-
-    u_deb_joy_right : entity work.Debounce
-        port map(
-            clk => clk,
-            rst => rst_sync,
-            btn_in => joy_right,
-            btn_out => open,
-            btn_pressed => joy_right_p,
             btn_released => open
         );
 
@@ -306,14 +274,9 @@ begin
                 colorblind <= not colorblind;
             end if;
 
-            -- Ciclo physics_mode: POS -> VEL -> ACC -> POS
-            -- (un impulso per ogni pressione del pulsante)
-            if btn_physics_p = '1' then
-                case physics_mode is
-                    when "00"   => physics_mode <= "01";
-                    when "01"   => physics_mode <= "10";
-                    when others => physics_mode <= "00";
-                end case;
+            if btn_home_p = '1' then
+                state <= GS_IDLE;
+                ball_enable <= '0';
             end if;
 
             case state is
@@ -335,14 +298,7 @@ begin
                     ball_enable <= '0';
 
                     -- Scorrimento circolare dei 3 livelli
-                    if joy_left_p = '1' then
-                        case level_select is
-                            when "00"   => level_select <= "10";
-                            when "01"   => level_select <= "00";
-                            when others => level_select <= "01";
-                        end case;
-                    end if;
-                    if joy_right_p = '1' then
+                    if btn_physics_p = '1' then
                         case level_select is
                             when "00"   => level_select <= "01";
                             when "01"   => level_select <= "10";
@@ -359,16 +315,21 @@ begin
                         winner      <= '0';
                     end if;
 
-                    -- Home: torna a IDLE
-                    if btn_home_p = '1' then
-                        state <= GS_IDLE;
-                    end if;
-
                 ------------------------------------------------------
                 -- PLAYING: gioco attivo
                 ------------------------------------------------------
                 when GS_PLAYING =>
                     ball_enable <= '1';
+
+                    -- Ciclo physics_mode: POS -> VEL -> ACC -> POS
+                    -- (un impulso per ogni pressione del pulsante)
+                    if btn_physics_p = '1' then
+                        case physics_mode is
+                            when "00"   => physics_mode <= "01";
+                            when "01"   => physics_mode <= "10";
+                            when others => physics_mode <= "00";
+                        end case;
+                    end if;
 
                     -- Reset: riavvia il livello corrente
                     if btn_reset_p = '1' then
@@ -376,13 +337,8 @@ begin
                         ball_reset <= '1';
                     end if;
 
-                    -- Home: torna a IDLE
-                    if btn_home_p = '1' then
-                        state       <= GS_IDLE;
-                        ball_enable <= '0';
-
                     -- Vittoria: pallina raggiunge il target
-                    elsif level_won = '1' then
+                    if level_won = '1' then
                         winner      <= '1';
                         state       <= GS_RESULT;
                         ball_enable <= '0';
@@ -401,9 +357,6 @@ begin
                     ball_enable <= '0';
 
                     if btn_start_p = '1' then
-                        state <= GS_IDLE;
-                    end if;
-                    if btn_home_p = '1' then
                         state <= GS_IDLE;
                     end if;
 

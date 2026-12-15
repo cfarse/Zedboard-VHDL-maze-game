@@ -53,6 +53,8 @@ architecture rtl of hdmi_adv7511 is
     signal mmcm_locked    : std_logic;
     signal rst_int        : std_logic;
     signal clk_fb         : std_logic;
+    signal mmcm_rst_cnt : unsigned(7 downto 0) := (others => '0');
+    signal mmcm_rst : std_logic;
 
     -- Contatori video
     signal h_cnt, v_cnt : integer range 0 to 2047 := 0;
@@ -126,6 +128,17 @@ begin
 
     rst_int <= rst or not mmcm_locked;
 
+    process(clk)
+    begin
+        if rising_edge(clk) then
+            if mmcm_rst_cnt /= x"FF" then
+                mmcm_rst_cnt <= mmcm_rst_cnt + 1;
+            end if;
+        end if;
+    end process;
+
+    mmcm_rst <= '1' when mmcm_rst_cnt /= x"FF" else '0';
+
     -------------------------------------------------------------------
     -- MMCM: genera clock pixel a 25.2 MHz da 100 MHz
     --   VCO = 100 MHz * 31.5 / 5 = 630 MHz
@@ -163,8 +176,8 @@ begin
             PSEN      => '0',
             PSINCDEC  => '0',
             PSDONE    => open,
-            RST       => rst,
-            POWERDOWN => '0'
+            RST       => mmcm_rst,
+            PWRDWN => '0'
         );
 
     -- BUFG esplicito: il clock pixel deve passare per un buffer globale
@@ -216,12 +229,28 @@ begin
     pixel_x <= h_cnt when h_cnt < H_VISIBLE else 0;
     pixel_y <= v_cnt when v_cnt < V_VISIBLE else 0;
 
-    hdmi_clk      <= clk_pixel;
+
+    -- (↓) safer version of: hdmi_clk <= clk_pixel; 
+    u_oddr_hdmi_clk : ODDR
+    generic map(
+        DDR_CLK_EDGE => "SAME EDGE",
+        INIT => '0',
+        SRTYPE => "SYNC"
+    )
+    port map(
+        Q => hdmi_clk,
+        C => clk_pixel,
+        CE => '1',
+        D1 => '1',
+        D2 => '0',
+        R => '0',
+        S => '0'
+    );
+
     clk_pixel_out <= clk_pixel;   -- NUOVO: esposto a create_maze
 
     -------------------------------------------------------------------
     -- Pipeline RGB 4:4:4 -> YCbCr 4:2:2 (BT.601)
-    -- (invariata rispetto alla versione precedente)
     -------------------------------------------------------------------
     process(clk_pixel)
         variable r_a, g_a, b_a : unsigned(7 downto 0);
@@ -318,7 +347,7 @@ begin
     pixel_y_out  <= pixel_y;
 
     -------------------------------------------------------------------
-    -- Configurazione ADV7511 via I2C (invariata)
+    -- Configurazione ADV7511 via I2C
     -------------------------------------------------------------------
     i2c_cfg_inst : entity work.i2c_protocol
         generic map(

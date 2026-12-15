@@ -34,7 +34,7 @@ architecture Behavioral of i2c_protocol is
                         TX_DATA, ACK_DATA, RX_DATA, ACK_MSTR, STOP_COND);
     signal state : state_type := IDLE;
 
-    constant Q_DIV : integer := (SYS_CLK_FREQ + I2C_FREQ*2) / (I2C_FREQ * 4);
+    constant Q_DIV : integer := (SYS_CLK_FREQ + I2C_FREQ * 2) / (I2C_FREQ * 4);
     signal q_cnt   : integer range 0 to Q_DIV - 1 := 0;
     signal q_tick  : std_logic := '0';
     signal phase   : integer range 0 to 3 := 0;
@@ -179,6 +179,7 @@ begin
                             elsif phase = 3 then
                                 tx_reg <= addr & '1';
                                 bit_cnt <= 7;
+                                start_latched <= '0';
                                 state <= TX_ADDR;
                             end if;
 
