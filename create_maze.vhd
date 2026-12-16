@@ -2,26 +2,14 @@ library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
+
 --============================================================================
--- create_maze : motore di gioco (maze + fisica pallina + rendering + HUD)
---
--- LAYOUT 640x480 (nessuna sovrapposizione tra elementi):
---   y =   0.. 15 : titolo "UNGABUNGA" (centrato orizzontalmente)
---   y =  32.. 47 : timer "TIME: XX"  (centrato orizzontalmente)
---   y =  48..378 : labirinto (max 331 px, dipende dal livello)
---   y = 384..478 : riquadro parametri fisici (basso-destra, x=428..636)
---
--- CONTROLLO PALLINA:
---   acc_x / acc_y provengono dal driver MPU6050 (accelerometro).
---   Il joystick NON e' collegato a questo modulo: e' usato solo dalla FSM
---   esterna per la navigazione nei menu'.
---
 -- DOMINI DI CLOCK:
---   - clk          (100 MHz) : fisica, tick, blink, FSM, parametri livello
---   - clk_pixel    ( 25.2 MHz): contatori video, rendering combinatorio,
---                              pipeline YCbCr del controller HDMI
---   Il rendering legge SOLO segnali del dominio clk_pixel (versioni _s).
+--   - clk (100 MHz) : fisica, tick, blink, FSM, level parameters
+--   - clk_pixel ( 25.2 MHz): video counter, rendering combinatorio, pipeline YCbCr HDMI
 --============================================================================
+
+
 entity create_maze is
     generic(
         SYS_CLK_FREQ : integer := 100_000_000;
@@ -60,18 +48,16 @@ architecture rtl of create_maze is
     constant GS_PLAYING : std_logic_vector(1 downto 0) := "10";
     constant GS_RESULT  : std_logic_vector(1 downto 0) := "11";
 
-    -- Layout
-    constant HUD_TOP_H    : integer := 48;   -- fascia titolo+timer
-    constant MAZE_Y_START : integer := 48;   -- inizio labirinto
-    -- Riquadro parametri fisici (basso-destra, sotto il labirinto)
+
+    constant HUD_TOP_H    : integer := 48;   -- title + timer
+    constant MAZE_Y_START : integer := 48;
+
     constant PHY_X1 : integer := 428;
     constant PHY_X2 : integer := 636;
     constant PHY_Y1 : integer := 384;
     constant PHY_Y2 : integer := 478;
 
-    ------------------------------------------------------------------
-    -- Labirinti
-    ------------------------------------------------------------------
+    
     type maze_easy_t   is array(0 to  7) of std_logic_vector( 0 to  9);
     type maze_medium_t is array(0 to 14) of std_logic_vector( 0 to 19);
     type maze_hard_t   is array(0 to 29) of std_logic_vector( 0 to 39);
@@ -205,9 +191,7 @@ architecture rtl of create_maze is
         return w = '1';
     end function;
 
-    ------------------------------------------------------------------
-    -- Font 8x8
-    ------------------------------------------------------------------
+    
     type font_row_t is array(0 to 7) of std_logic_vector(7 downto 0);
     type font_t     is array(0 to 39) of font_row_t;
 
@@ -261,23 +245,19 @@ architecture rtl of create_maze is
         (x"00",x"00",x"00",x"7E",x"00",x"00",x"00",x"00")
     );
 
-    ------------------------------------------------------------------
-    -- Video (dominio clk_pixel)
-    ------------------------------------------------------------------
+    
     signal pixel_x             : integer range 0 to 639;
     signal pixel_y             : integer range 0 to 479;
     signal video_on            : std_logic;
     signal pix_r, pix_g, pix_b : std_logic_vector(3 downto 0);
 
-    -- Clock pixel esposto dal controller HDMI (post-BUFG)
+    -- Clock pixel HDMI (after BUFG)
     signal clk_pixel_int : std_logic := '0';
 
     signal rst_px_meta : std_logic := '1';
     signal rst_px_sync : std_logic := '1';
 
-    ------------------------------------------------------------------
-    -- Parametri per livello (dominio clk 100 MHz) - usati da fisica/vittoria
-    ------------------------------------------------------------------
+    -- (100MHz)
     signal cur_cell_w : integer range 8 to 64 := 64;
     signal cur_cell_h : integer range 8 to 60 := 41;
     signal cur_cols   : integer range 8 to 40 := 10;
@@ -292,9 +272,7 @@ architecture rtl of create_maze is
 
     signal level_won_int : std_logic := '0';
 
-    ------------------------------------------------------------------
-    -- Pallina (dominio clk 100 MHz)
-    ------------------------------------------------------------------
+    -- (100 MHz)
     signal ball_x  : integer range 0 to 639 := 96;
     signal ball_y  : integer range 0 to 479 := 109;
     signal ball_vx : integer range -4 to 4  := 0;
@@ -303,9 +281,8 @@ architecture rtl of create_maze is
     signal ball_ay : integer range -1 to 1  := 0;
     signal v_cap   : integer range 1 to 4 := 3;
 
-    ------------------------------------------------------------------
-    -- Tick movimento 100 Hz, blink 1 Hz
-    ------------------------------------------------------------------
+    
+    -- trick → 100 Hz, blink → 1 Hz
     constant MOVE_INTERVAL  : integer := SYS_CLK_FREQ / 100;
     signal move_cnt  : integer range 0 to MOVE_INTERVAL-1 := 0;
     signal move_tick : std_logic := '0';
@@ -314,13 +291,8 @@ architecture rtl of create_maze is
     signal blink_cnt : integer range 0 to BLINK_INTERVAL-1 := 0;
     signal blink_on  : std_logic := '1';
 
-    ------------------------------------------------------------------
-    -- Copie sincronizzate nel dominio clk_pixel (2-FF)
-    --   Tutti questi segnali sono quasi-statici rispetto a clk_pixel:
-    --   cambiano al massimo ogni ~10 ms (≈ 250.000 cicli pixel).
-    --   Il sincronizzatore a 2 flip-flop è ampiamente sufficiente
-    --   a eliminare il rischio di metastabilità.
-    ------------------------------------------------------------------
+    
+    -- rendering reads ONLY signal of the clk_pixel domain (_s)
     signal game_state_s   : std_logic_vector(1 downto 0) := "00";
     signal level_select_s : std_logic_vector(1 downto 0) := "00";
     signal physics_mode_s : std_logic_vector(1 downto 0) := "00";
@@ -337,8 +309,7 @@ architecture rtl of create_maze is
     signal sensor_fault_s : std_logic := '0';
     signal level_won_s    : std_logic := '0';
 
-    -- Geometria del livello ricalcolata in clk_pixel
-    --   (evita glitch sui valori derivati come target_px/target_py)
+    
     signal cur_cell_w_s   : integer range 8 to 64 := 64;
     signal cur_cell_h_s   : integer range 8 to 60 := 41;
     signal cur_cols_s     : integer range 8 to 40 := 10;
@@ -349,7 +320,7 @@ architecture rtl of create_maze is
     signal target_r_s     : integer range 3 to 16 := 12;
 
 
-    --second FF
+    -- second FF
     signal game_state_meta : std_logic_vector(1 downto 0) := "00";
     signal level_select_meta : std_logic_vector(1 downto 0) := "00";
     signal physics_mode_meta : std_logic_vector(1 downto 0) := "00";
@@ -370,9 +341,7 @@ begin
 
     level_won <= level_won_int;
 
-    ------------------------------------------------------------------
-    -- Controller HDMI (espone clk_pixel_out per il dominio pixel)
-    ------------------------------------------------------------------
+    
     hdmi_inst : entity work.hdmi_adv7511
         generic map(
             H_VISIBLE => 640, H_FRONT => 16, H_SYNC => 96, H_BACK => 48,
@@ -404,9 +373,8 @@ begin
         end if;
     end process;
 
-    ------------------------------------------------------------------
-    -- Tick 100 Hz (dominio clk)
-    ------------------------------------------------------------------
+    
+    -- tick 100 Hz (dominio clk)
     process(clk, rst)
     begin
         if rst = '1' then
@@ -420,9 +388,8 @@ begin
         end if;
     end process;
 
-    ------------------------------------------------------------------
-    -- Blink 1 Hz (dominio clk)
-    ------------------------------------------------------------------
+    
+    -- blink 1 Hz (dominio clk)
     process(clk, rst)
     begin
         if rst = '1' then
@@ -436,10 +403,8 @@ begin
         end if;
     end process;
 
-    ------------------------------------------------------------------
-    -- Parametri per livello + target (dominio clk 100 MHz)
-    --   Usati da fisica pallina e rilevamento vittoria.
-    ------------------------------------------------------------------
+    
+    -- parameters for level + target (dominio clk 100 MHz)
     process(clk, rst)
     begin
         if rst = '1' then
@@ -465,28 +430,11 @@ begin
         end if;
     end process;
 
-    -- Posizione target in pixel (dominio clk 100 MHz, usato da vittoria)
+    
     target_px <= target_cx * cur_cell_w + cur_cell_w/2;
     target_py <= MAZE_Y_START + target_cy * cur_cell_h + cur_cell_h/2;
 
-    ------------------------------------------------------------------
-    -- Fisica pallina (dominio clk 100 MHz)
-    ------------------------------------------------------------------
-        ------------------------------------------------------------------
-    -- Fisica pallina (dominio clk 100 MHz)
-    --   Collisione con SLIDING lungo i muri (asse-separata):
-    --     1) prova a muovere solo in X (Y fissato): se libero -> OK
-    --     2) prova a muovere solo in Y (con X eventualmente aggiornato):
-    --        se libero -> OK
-    --   Se una direzione e' bloccata ma l'altra e' libera, la pallina
-    --   scivola lungo il muro invece di fermarsi.
-    --
-    --   Clamp Y: usa l'altezza effettiva del labirinto
-    --   (MAZE_Y_START + cur_rows*cur_cell_h - 1 - ball_r), NON lo
-    --   schermo (479). Clamp X: il labirinto e' largo 640 per tutti i
-    --   livelli (cur_cols*cur_cell_w = 640), quindi i limiti coincidono
-    --   con quelli dello schermo.
-    ------------------------------------------------------------------
+    
     process(clk, rst)
         variable ax_in, ay_in   : integer range -1 to 1;
         variable new_vx, new_vy : integer range -8 to 8;
@@ -518,10 +466,8 @@ begin
                 ball_vx <= 0; ball_vy <= 0;
                 ball_ax <= 0; ball_ay <= 0;
 
-            elsif ball_enable = '1' and move_tick = '1'
-                  and level_won_int = '0' then
+            elsif ball_enable = '1' and move_tick = '1' and level_won_int = '0' then
 
-                -- Lettura tilt dal MPU6050 (accelerometro).
                 ax_in := 0; ay_in := 0;
                 if to_integer(acc_x) >  TILT_THRESH then ax_in :=  1; end if;
                 if to_integer(acc_x) < -TILT_THRESH then ax_in := -1; end if;
@@ -531,7 +477,6 @@ begin
                 ball_ax <= ax_in;
                 ball_ay <= ay_in;
 
-                -- Accelerazione + attrito lineare
                 new_vx := ball_vx + ax_in;
                 new_vy := ball_vy + ay_in;
 
@@ -554,27 +499,22 @@ begin
                 ball_vx <= new_vx;
                 ball_vy <= new_vy;
 
-                -- Posizione di partenza per i test
                 ball_x_new := ball_x;
                 ball_y_new := ball_y;
 
-                -- Limite Y massimo del labirinto (safety net):
+                -- Y safety net:
                 --   EASY:   48 + 8*41 - 1 - 8  = 367
                 --   MEDIUM: 48 + 15*22 - 1 - 6 = 371
                 --   HARD:   48 + 30*11 - 1 - 4 = 373
-                maze_y_max_v := MAZE_Y_START + cur_rows*cur_cell_h
-                                - 1 - ball_r;
+                maze_y_max_v := MAZE_Y_START + cur_rows*cur_cell_h - 1 - ball_r;
 
-                -- ==== FASE 1: muovi SOLO in X ====
+                -- phase 1: moving only in X
                 if new_vx /= 0 then
                     nx := ball_x + new_vx;
 
-                    -- Clamp X (limiti schermo = limiti labirinto,
-                    -- poiche' cur_cols*cur_cell_w = 640 sempre)
                     if nx < ball_r then nx := ball_r; end if;
                     if nx > 639 - ball_r then nx := 639 - ball_r; end if;
 
-                    -- 4 angoli del bounding box a (nx, ball_y_new)
                     hit_x := is_wall(nx-ball_r, ball_y_new-ball_r,
                                      cur_cols, cur_rows, cur_cell_w, cur_cell_h,
                                      level_select) or
@@ -591,15 +531,14 @@ begin
                     if not hit_x then
                         ball_x_new := nx;
                     else
-                        ball_vx <= 0;   -- blocca solo la componente X
+                        ball_vx <= 0;
                     end if;
                 end if;
 
-                -- ==== FASE 2: muovi SOLO in Y (con X aggiornato) ====
+                -- phase 2: moving only in Y (X updated)
                 if new_vy /= 0 then
                     ny := ball_y + new_vy;
 
-                    -- Clamp Y sui LIMITI DEL LABIRINTO (non 479)
                     if ny < MAZE_Y_START + ball_r then
                         ny := MAZE_Y_START + ball_r;
                     end if;
@@ -607,7 +546,6 @@ begin
                         ny := maze_y_max_v;
                     end if;
 
-                    -- 4 angoli del bounding box a (ball_x_new, ny)
                     hit_y := is_wall(ball_x_new-ball_r, ny-ball_r,
                                      cur_cols, cur_rows, cur_cell_w, cur_cell_h,
                                      level_select) or
@@ -624,19 +562,18 @@ begin
                     if not hit_y then
                         ball_y_new := ny;
                     else
-                        ball_vy <= 0;   -- blocca solo la componente Y
+                        ball_vy <= 0;
                     end if;
                 end if;
 
-                -- Aggiorna la posizione finale
+            
                 ball_x <= ball_x_new;
                 ball_y <= ball_y_new;
             end if;
         end if;
     end process;
-    ------------------------------------------------------------------
-    -- Rilevamento vittoria (latch, dominio clk 100 MHz)
-    ------------------------------------------------------------------
+    
+    -- victory?
     process(clk, rst)
         variable dx, dy : integer;
     begin
@@ -655,12 +592,7 @@ begin
         end if;
     end process;
 
-    ------------------------------------------------------------------
-    -- Sincronizzazione 100 MHz -> clk_pixel (1-FF)
-    --   Reset sincrono: rst e' gia' sincronizzato a 100 MHz in fsm_game
-    --   ed e' tenuto alto per migliaia di cicli pixel, quindi la
-    --   reiezione in clk_pixel e' garantita.
-    ------------------------------------------------------------------
+    
     process(clk_pixel_int)
     begin
         if rising_edge(clk_pixel_int) then
@@ -732,11 +664,7 @@ begin
         end if;
     end process;
 
-    ------------------------------------------------------------------
-    -- Geometria del livello ricalcolata in clk_pixel
-    --   Basata su level_select_s gia' sincronizzato, produce in modo
-    --   stabile cur_cell_*_s / ball_r_s / target_*_s senza glitch.
-    ------------------------------------------------------------------
+    
     process(clk_pixel_int)
     begin
         if rising_edge(clk_pixel_int) then
@@ -744,40 +672,35 @@ begin
                 cur_cell_w_s <= 64; cur_cell_h_s <= 41;
                 cur_cols_s   <= 10; cur_rows_s   <= 8;
                 ball_r_s     <= 8;
-                target_px_s  <=  8*64 + 32;                    -- 544
-                target_py_s  <= MAZE_Y_START + 1*41 + 20;      -- 109
+                target_px_s  <=  8*64 + 32;
+                target_py_s  <= MAZE_Y_START + 1*41 + 20;
                 target_r_s   <= 12;
             else
                 case level_select_s is
                     when "00" =>  -- EASY
                         cur_cell_w_s <= 64; cur_cell_h_s <= 41;
                         cur_cols_s <= 10; cur_rows_s <= 8; ball_r_s <= 8;
-                        target_px_s <= 8*64 + 32;                  -- 544
-                        target_py_s <= MAZE_Y_START + 1*41 + 20;   -- 109
+                        target_px_s <= 8*64 + 32;
+                        target_py_s <= MAZE_Y_START + 1*41 + 20;
                         target_r_s  <= 12;
                     when "01" =>  -- MEDIUM
                         cur_cell_w_s <= 32; cur_cell_h_s <= 22;
                         cur_cols_s <= 20; cur_rows_s <= 15; ball_r_s <= 6;
-                        target_px_s <= 18*32 + 16;                 -- 592
-                        target_py_s <= MAZE_Y_START + 1*22 + 11;   --  81
+                        target_px_s <= 18*32 + 16;
+                        target_py_s <= MAZE_Y_START + 1*22 + 11;
                         target_r_s  <= 8;
                     when others =>  -- HARD
                         cur_cell_w_s <= 16; cur_cell_h_s <= 11;
                         cur_cols_s <= 40; cur_rows_s <= 30; ball_r_s <= 4;
-                        target_px_s <= 35*16 + 8;                  -- 568
-                        target_py_s <= MAZE_Y_START + 1*11 + 5;    --  64
+                        target_px_s <= 35*16 + 8;
+                        target_py_s <= MAZE_Y_START + 1*11 + 5;
                         target_r_s  <= 5;
                 end case;
             end if;
         end if;
     end process;
 
-    ------------------------------------------------------------------
-    -- Rendering combinatorio (dominio clk_pixel)
-    --   Legge SOLO segnali del dominio clk_pixel (pixel_x, pixel_y,
-    --   video_on, *_s). L'uscita viene campionata in hdmi_adv7511
-    --   stage 1 sullo stesso fronte clk_pixel: nessuna CDC.
-    ------------------------------------------------------------------
+    -- rendering reads ONLY signals from clk_pixel domain (_s)
     render_proc : process(video_on, pixel_x, pixel_y,
                           game_state_s, level_select_s, physics_mode_s,
                           colorblind_s, blink_on_s,
@@ -804,7 +727,6 @@ begin
         variable disp_sign_x : std_logic;
         variable disp_sign_y : std_logic;
     begin
-        -- Sfondo di default
         if colorblind_s = '1' then
             pix_r <= "0010"; pix_g <= "0010"; pix_b <= "0010";
         else
@@ -821,9 +743,6 @@ begin
             scol := (pixel_x mod 16) / 2;
             srow := (pixel_y mod 16) / 2;
 
-            ----------------------------------------------------------
-            -- LABIRINTO + PALLINA + TARGET
-            ----------------------------------------------------------
             if pixel_y >= MAZE_Y_START and pixel_y < MAZE_Y_START + cur_rows_s * cur_cell_h_s
                and game_state_s = GS_PLAYING then
 
@@ -845,12 +764,10 @@ begin
                     end if;
                 end if;
 
-                -- Pallina (sovrascrive)
                 dx := pixel_x - ball_x_s;
                 dy := pixel_y - ball_y_s;
                 is_ball := (dx*dx + dy*dy) <= (ball_r_s*ball_r_s);
 
-                -- Target (sovrascrive)
                 dx := pixel_x - target_px_s;
                 dy := pixel_y - target_py_s;
                 is_target := (dx*dx + dy*dy) <= (target_r_s*target_r_s);
@@ -866,9 +783,7 @@ begin
                 end if;
             end if;
 
-            ----------------------------------------------------------
-            -- RIQUADRO PARAMETRI FISICI
-            ----------------------------------------------------------
+            
             if game_state_s = GS_PLAYING and
                pixel_x >= PHY_X1 and pixel_x <= PHY_X2 and
                pixel_y >= PHY_Y1 and pixel_y <= PHY_Y2 then
@@ -881,9 +796,7 @@ begin
                 end if;
             end if;
 
-            ----------------------------------------------------------
-            -- HUD: titolo + timer
-            ----------------------------------------------------------
+            
             if pixel_y < HUD_TOP_H and game_state_s /= GS_IDLE
                                      and game_state_s /= GS_LEVEL then
                 if crow = 0 then
@@ -919,9 +832,7 @@ begin
                 end if;
             end if;
 
-            ----------------------------------------------------------
-            -- Testo dentro il riquadro fisico
-            ----------------------------------------------------------
+            
             if in_phy_box then
                 if crow = 25 then
                     case ccol is
@@ -969,13 +880,13 @@ begin
                     end case;
 
                     case ccol is
-                        when 28 => ch := CH_A + 23;  -- X
+                        when 28 => ch := CH_A + 23;
                         when 29 => ch := CH_COLON;
                         when 30 => if disp_sign_x='1' then ch := CH_DASH; else ch := CH_SPACE; end if;
                         when 31 => ch := CH_0 + ((disp_x/100) mod 10);
                         when 32 => ch := CH_0 + ((disp_x/10) mod 10);
                         when 33 => ch := CH_0 + (disp_x mod 10);
-                        when 34 => ch := CH_A + 24;  -- Y
+                        when 34 => ch := CH_A + 24;
                         when 35 => ch := CH_COLON;
                         when 36 => if disp_sign_y='1' then ch := CH_DASH; else ch := CH_SPACE; end if;
                         when 37 => ch:= CH_0 + ((disp_y/100) mod 10);
@@ -997,9 +908,7 @@ begin
                 end if;
             end if;
 
-            ----------------------------------------------------------
-            -- Schermate IDLE / LEVEL / RESULT
-            ----------------------------------------------------------
+            
             if game_state_s = GS_IDLE then
                 if crow = 8 then
                     case ccol is
@@ -1129,9 +1038,7 @@ begin
                 end if;
             end if;
 
-            ----------------------------------------------------------
-            -- Banner sensor fault
-            ----------------------------------------------------------
+            
             if sensor_fault_s = '1' and video_on = '1' then
                 if pixel_x >= 160 and pixel_x <= 479 and
                    pixel_y >= 200 and pixel_y <= 279 then

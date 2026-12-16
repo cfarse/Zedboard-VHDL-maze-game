@@ -1,9 +1,3 @@
-#============================================================================
-# ZedBoard XDC – Gioco labirinto con MPU6050 e HDMI ADV7511
-# Pulsanti onboard: BTNU, BTNL, BTNR, BTNC, BTND
-# MPU6050 su Pmod JA con pull-up esterni da 4.7k (nessun PULLUP interno)
-#============================================================================
-
 # ---------------------------------------------------------------------------
 # Clock di sistema 100 MHz (oscillatore onboard)
 # ---------------------------------------------------------------------------

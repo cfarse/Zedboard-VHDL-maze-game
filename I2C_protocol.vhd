@@ -50,7 +50,7 @@ architecture Behavioral of i2c_protocol is
     signal start_d       : std_logic := '0';
     signal start_edge    : std_logic := '0';
     signal start_latched : std_logic := '0';
-    signal start_pending : std_logic := '0';   -- NUOVO: latcha il fronte di start
+    signal start_pending : std_logic := '0';
 
     signal byte2_pending : std_logic := '0';
 
@@ -87,7 +87,6 @@ begin
             start_edge <= start and not start_d;
             start_d <= start;
 
-            -- NUOVO: latch del fronte di start finche' non viene consumato in IDLE
             if start_edge = '1' then
                 start_pending <= '1';
             end if;
@@ -102,7 +101,7 @@ begin
 
             done <= '0';
 
-            -- Watchdog
+            -- watchdog
             if state = IDLE then
                 timeout_cnt <= 0;
                 if start_edge = '1' then
@@ -145,7 +144,6 @@ begin
                             scl_int <= '1';
                             busy <= '0';
                             ack_err_int <= '0';
-                            -- MODIFICATO: consuma start_pending invece di start_edge
                             if start_pending = '1' then
                                 start_pending <= '0';
                                 busy <= '1';

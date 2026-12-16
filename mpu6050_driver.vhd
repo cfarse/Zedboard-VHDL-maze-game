@@ -91,11 +91,9 @@ begin
             sensor_fault <= '0';
 
         elsif rising_edge(clk) then
-            -- NUOVO: rilevamento fronte di salita su timeout_err
             i2c_timeout_err_d <= i2c_timeout_err;
             i2c_timeout_err_p <= i2c_timeout_err and not i2c_timeout_err_d;
-
-            -- MODIFICATO: monitoraggio a fronte, include WAKEUP_WAIT
+            
             if state /= IDLE and state /= ERR_STATE
                and state /= WAKEUP
                and i2c_timeout_err_p = '1' then
@@ -104,10 +102,7 @@ begin
                 i2c_tx_byte_2_en <= '0';
             else
                 case state is
-
-                    --=================================================
-                    -- WAKEUP: scrive PWR_MGMT_1 = 0x00 (2 byte)
-                    --=================================================
+                    
                     when WAKEUP =>
                         busy <= '1';
                         error_flag <= '0';
@@ -120,6 +115,7 @@ begin
                         i2c_restart_with_read <= '0';
                         state <= WAKEUP_WAIT;
 
+
                     when WAKEUP_WAIT =>
                         if i2c_done = '1' then
                             i2c_start        <= '0';
@@ -131,9 +127,7 @@ begin
                             end if;
                         end if;
 
-                    --=================================================
-                    -- IDLE: attende comando di lettura
-                    --=================================================
+                        
                     when IDLE =>
                         busy <= '0';
                         i2c_restart_with_read <= '0';
@@ -144,10 +138,11 @@ begin
                             i2c_restart_with_read <= '1';
                             i2c_start    <= '1';
                             i2c_rw       <= '0';
-                            i2c_data_in  <= x"3B";      --ACCEL_XOUT_H, primo reg
+                            i2c_data_in  <= x"3B";      --ACCEL_XOUT_H, first reg
                             i2c_more     <= '0';
                             state <= WR_WAIT_DONE;
                         end if;
+
 
                     when WR_WAIT_DONE =>
                         if i2c_done = '1' then
@@ -159,6 +154,7 @@ begin
                                 state <= RD_LOOP;
                             end if;
                         end if;
+
 
                     when RD_LOOP =>
                         if byte_counter < 13 then
@@ -182,6 +178,7 @@ begin
                             end if;
                         end if;
 
+
                     when DONE_STATE =>
                         if i2c_busy = '0' then
                             acc_x  <= signed(buffer_data(111 downto 96));
@@ -197,6 +194,7 @@ begin
                             i2c_restart_with_read <= '0';
                             state <= IDLE;
                         end if;
+                        
 
                     when ERR_STATE =>
                         error_flag <= '1';

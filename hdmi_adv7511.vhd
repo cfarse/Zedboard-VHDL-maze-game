@@ -17,27 +17,29 @@ entity hdmi_adv7511 is
         V_BACK    : integer := 33
     );
     port(
-        clk          : in  std_logic;   -- 100 MHz ZedBoard
+        clk          : in  std_logic;   -- 100 MHz zedboard
         rst          : in  std_logic;
-        -- Ingresso pixel (12 bit RGB)
+        
         pix_r        : in  std_logic_vector(3 downto 0);
         pix_g        : in  std_logic_vector(3 downto 0);
         pix_b        : in  std_logic_vector(3 downto 0);
-        -- Uscite verso l'ADV7511
+        
         hdmi_clk     : out std_logic;
         hdmi_de      : out std_logic;
         hdmi_hsync   : out std_logic;
         hdmi_vsync   : out std_logic;
         hdmi_data    : out std_logic_vector(15 downto 0);
-        -- Bus I2C per la configurazione dell'ADV7511
+        
         hdmi_scl     : inout std_logic;
         hdmi_sda     : inout std_logic;
         hdmi_hpd     : in  std_logic;
-        -- Debug
+        
+        -- debug
         video_on_out : out std_logic;
         pixel_x_out  : out integer range 0 to 639;
         pixel_y_out  : out integer range 0 to 479;
-        -- NUOVO: clock pixel esposto (post-BUFG) per il dominio di rendering
+        
+        -- rendering
         clk_pixel_out : out std_logic
     );
 end entity;
@@ -47,21 +49,19 @@ architecture rtl of hdmi_adv7511 is
     constant H_TOTAL : integer := H_VISIBLE + H_FRONT + H_SYNC + H_BACK; -- 800
     constant V_TOTAL : integer := V_VISIBLE + V_FRONT + V_SYNC + V_BACK; -- 525
 
-    -- Clock e reset interni
-    signal clk_pixel_mmcm : std_logic;   -- uscita MMCM (pre-BUFG)
-    signal clk_pixel      : std_logic;   -- post-BUFG
+    signal clk_pixel_mmcm : std_logic;   -- pre BUFG
+    signal clk_pixel      : std_logic;   -- post BUFG
     signal mmcm_locked    : std_logic;
     signal rst_int        : std_logic;
     signal clk_fb         : std_logic;
     signal mmcm_rst_cnt : unsigned(7 downto 0) := (others => '0');
     signal mmcm_rst : std_logic;
 
-    -- Contatori video
     signal h_cnt, v_cnt : integer range 0 to 2047 := 0;
     signal hsync, vsync, de : std_logic;
     signal pixel_x, pixel_y : integer range 0 to 639;
 
-    -- Pipeline RGB -> YCbCr 4:2:2
+    -- pipeline RGB -> YCbCr 4:2:2
     signal s1_r, s1_g, s1_b   : std_logic_vector(3 downto 0) := (others => '0');
     signal s1_de, s1_hs, s1_vs : std_logic := '0';
     signal s1_px              : integer range 0 to 639 := 0;
@@ -76,7 +76,6 @@ architecture rtl of hdmi_adv7511 is
     signal s3_data             : std_logic_vector(15 downto 0) := (others => '0');
     signal s3_de, s3_hs, s3_vs : std_logic := '0';
 
-    -- Segnali per i2c_protocol
     signal i2c_start        : std_logic := '0';
     signal i2c_rw           : std_logic := '0';
     signal i2c_data_in      : std_logic_vector(7 downto 0) := (others => '0');
@@ -140,10 +139,9 @@ begin
     mmcm_rst <= '1' when mmcm_rst_cnt /= x"FF" else '0';
 
     -------------------------------------------------------------------
-    -- MMCM: genera clock pixel a 25.2 MHz da 100 MHz
+    -- MMCM: generates clock pixel at 25.2 MHz from 100 MHz
     --   VCO = 100 MHz * 31.5 / 5 = 630 MHz
-    --   CLKOUT0 = 630 MHz / 25 = 25.2 MHz
-    -- CLKOUT0 va poi bufferizzato con BUFG (buona pratica per MMCM).
+    --   CLKOUT0 = 630 MHz / 25 = 25.2 MHz (must be buffered with BUFG)
     -------------------------------------------------------------------
     mmcm_inst : MMCME2_BASE
         generic map(
@@ -180,7 +178,7 @@ begin
             PWRDWN => '0'
         );
 
-    -- BUFG esplicito: il clock pixel deve passare per un buffer globale
+        
     u_bufg_pixel : BUFG
         port map(
             I => clk_pixel_mmcm,
@@ -196,9 +194,7 @@ begin
         end if;
     end process;
 
-    -------------------------------------------------------------------
-    -- Contatori orizzontale/verticale (in clk_pixel)
-    -------------------------------------------------------------------
+    
     process(clk_pixel)
     begin
         if rising_edge(clk_pixel) then
@@ -247,11 +243,10 @@ begin
         S => '0'
     );
 
-    clk_pixel_out <= clk_pixel;   -- NUOVO: esposto a create_maze
+    clk_pixel_out <= clk_pixel;
 
-    -------------------------------------------------------------------
-    -- Pipeline RGB 4:4:4 -> YCbCr 4:2:2 (BT.601)
-    -------------------------------------------------------------------
+
+    -- pipeline RGB 4:4:4 -> YCbCr 4:2:2
     process(clk_pixel)
         variable r_a, g_a, b_a : unsigned(7 downto 0);
         variable r_b, g_b, b_b : unsigned(7 downto 0);
@@ -346,9 +341,7 @@ begin
     pixel_x_out  <= pixel_x;
     pixel_y_out  <= pixel_y;
 
-    -------------------------------------------------------------------
-    -- Configurazione ADV7511 via I2C
-    -------------------------------------------------------------------
+    
     i2c_cfg_inst : entity work.i2c_protocol
         generic map(
             SYS_CLK_FREQ   => 100_000_000,
@@ -383,6 +376,7 @@ begin
                             cfg_state <= CFG_WAIT_POWER;
                             wait_cnt <= 0;
                         end if;
+
                     when CFG_WAIT_POWER =>
                         if wait_cnt = 1_000_000 then
                             cfg_state <= CFG_SEND;
@@ -390,6 +384,7 @@ begin
                         else
                             wait_cnt <= wait_cnt + 1;
                         end if;
+
                     when CFG_SEND =>
                         i2c_start <= '1';
                         i2c_rw <= '0';
@@ -398,6 +393,7 @@ begin
                         i2c_tx_byte_2_en <= '1';
                         done_seen <= '0';
                         cfg_state <= CFG_WAIT_DONE;
+
                     when CFG_WAIT_DONE =>
                         if i2c_done = '1' then
                             done_seen <= '1';
@@ -415,8 +411,10 @@ begin
                             end if;
                             done_seen <= '0';
                         end if;
+
                     when CFG_ERROR =>
                         cfg_state <= CFG_IDLE;
+                    
                     when CFG_COMPLETE =>
                         null;
                 end case;

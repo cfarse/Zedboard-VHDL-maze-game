@@ -2,49 +2,25 @@ library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
---============================================================================
--- fsm_game : Top-Level del gioco
---
--- Contiene:
---   - FSM di gioco (IDLE / LEVEL / PLAYING / RESULT)
---   - Istanza del controller HDMI (hdmi_adv7511) -> che contiene create_maze
---   - Istanza del driver MPU6050 (bus I2C separato)
---   - Debounce per i 5 pulsanti
---   - Timer 1 Hz per il countdown
---   - Edge detection del joystick per la selezione livello
---
--- Mappatura pulsanti:
---   btn_start      : avvia/entra nel livello / conferma nei menu'
---   btn_home       : torna sempre a IDLE
---   btn_reset      : (in PLAYING) riavvia il livello corrente
---   btn_physics    : cicla il parametro fisico visualizzato
---                    POS -> VEL -> ACC -> POS  (per asse X e Y)
---   btn_colorblind : toggle modalita' daltonici
---
--- Nota: la pallina e' comandata SOLO dal tilt del controller (MPU6050).
---       Il joystick serve solo a scorrere il menu' livelli.
---============================================================================
+
 entity fsm_game is
     generic(
-        SYS_CLK_FREQ : integer := 100_000_000;    -- 100 MHz ZedBoard
-        GAME_TIME    : integer := 120             -- secondi per livello
+        SYS_CLK_FREQ : integer := 100_000_000;    -- 100 MHz zedboard
+        GAME_TIME    : integer := 120             -- seconds per lv
     );
     port(
         clk          : in  std_logic;
         rst          : in  std_logic;
 
-        -- Pulsanti grezzi (dal controller, prima del debounce)
         btn_reset_raw      : in  std_logic;
         btn_start_raw      : in  std_logic;
         btn_home_raw       : in  std_logic;
         btn_colorblind_raw : in  std_logic;
         btn_physics_raw    : in  std_logic;
 
-        -- Bus I2C verso il MPU6050
         mpu_scl      : inout std_logic;
         mpu_sda      : inout std_logic;
 
-        -- Uscite verso il connettore HDMI (ADV7511)
         hdmi_clk   : out std_logic;
         hdmi_de     : out std_logic;
         hdmi_hsync     : out std_logic;
@@ -54,7 +30,6 @@ entity fsm_game is
         hdmi_sda     : inout std_logic;
         hdmi_hpd     : in  std_logic;
 
-        -- Debug
         dbg_state    : out std_logic_vector(1 downto 0);
         dbg_timer    : out integer range 0 to 999;
         dbg_winner   : out std_logic
@@ -63,9 +38,6 @@ end entity;
 
 architecture rtl of fsm_game is
 
-    ------------------------------------------------------------------
-    -- Stati FSM
-    ------------------------------------------------------------------
     constant GS_IDLE    : std_logic_vector(1 downto 0) := "00";
     constant GS_LEVEL   : std_logic_vector(1 downto 0) := "01";
     constant GS_PLAYING : std_logic_vector(1 downto 0) := "10";
@@ -73,18 +45,12 @@ architecture rtl of fsm_game is
 
     signal state : std_logic_vector(1 downto 0) := GS_IDLE;
 
-    ------------------------------------------------------------------
-    -- Segnali pulsanti debounced
-    ------------------------------------------------------------------
     signal btn_reset,      btn_reset_p      : std_logic;
     signal btn_start,      btn_start_p      : std_logic;
     signal btn_home,       btn_home_p       : std_logic;
     signal btn_colorblind, btn_colorblind_p : std_logic;
     signal btn_physics,    btn_physics_p    : std_logic;
 
-    ------------------------------------------------------------------
-    -- Stato di gioco
-    ------------------------------------------------------------------
     signal level_select : std_logic_vector(1 downto 0) := "00";
     signal physics_mode : std_logic_vector(1 downto 0) := "00";
     signal colorblind   : std_logic := '0';
@@ -94,15 +60,9 @@ architecture rtl of fsm_game is
     signal level_won    : std_logic;
     signal winner       : std_logic := '0';
 
-    ------------------------------------------------------------------
-    -- Timer 1 Hz
-    ------------------------------------------------------------------
     constant ONE_SEC_CNT : integer := SYS_CLK_FREQ;
     signal sec_cnt : integer range 0 to ONE_SEC_CNT-1 := 0;
 
-    ------------------------------------------------------------------
-    -- MPU6050
-    ------------------------------------------------------------------
     signal mpu_start_read : std_logic := '0';
     signal mpu_busy       : std_logic;
     signal mpu_error      : std_logic;
@@ -119,17 +79,11 @@ architecture rtl of fsm_game is
     constant MPU_READ_INTERVAL : integer := SYS_CLK_FREQ / 50;
     signal mpu_cnt : integer range 0 to MPU_READ_INTERVAL := 0;
 
-    ------------------------------------------------------------------
-    -- Reset sincronizzato
-    ------------------------------------------------------------------
     signal rst_ff   : std_logic_vector(1 downto 0) := (others => '0');
     signal rst_sync : std_logic := '0';
 
 begin
 
-    ------------------------------------------------------------------
-    -- Sincronizzazione del reset di sistema
-    ------------------------------------------------------------------
     process(clk)
     begin
         if rising_edge(clk) then
@@ -138,9 +92,6 @@ begin
         end if;
     end process;
 
-    ------------------------------------------------------------------
-    -- DEBOUNCE dei 5 pulsanti
-    ------------------------------------------------------------------
     u_deb_reset : entity work.Debounce
         port map(
             clk => clk, rst => rst_sync,
@@ -181,9 +132,7 @@ begin
             btn_released => open
         );
 
-    ------------------------------------------------------------------
-    -- Driver MPU6050 (bus I2C dedicato)
-    ------------------------------------------------------------------
+        
     u_mpu : entity work.mpu6050_driver
         port map(
             clk        => clk,
@@ -203,32 +152,25 @@ begin
             sensor_fault => mpu_sensor_fault
         );
 
-    ------------------------------------------------------------------
-    -- Trigger periodico di lettura del MPU (~50 Hz)
-    -- Attende che il driver sia libero, poi aspetta MPU_READ_INTERVAL
-    -- cicli e genera un impulso di un ciclo su mpu_start_read.
-    ------------------------------------------------------------------
+    -- MPU readings every ~50 Hz
     process(clk, rst_sync)
     begin
         if rst_sync = '1' then
             mpu_cnt        <= 0;
             mpu_start_read <= '0';
         elsif rising_edge(clk) then
-            mpu_start_read <= '0';             -- default: impulso
+            mpu_start_read <= '0';
             if mpu_busy = '0' then
                 if mpu_cnt < MPU_READ_INTERVAL then
                     mpu_cnt <= mpu_cnt + 1;
                 else
-                    mpu_start_read <= '1';     -- triggera una nuova lettura
+                    mpu_start_read <= '1';
                     mpu_cnt        <= 0;
                 end if;
             end if;
         end if;
     end process;
-
-    ------------------------------------------------------------------
-    -- Timer 1 Hz (conta solo in PLAYING, decrementa timer_secs)
-    ------------------------------------------------------------------
+    
     process(clk, rst_sync)
     begin
         if rst_sync = '1' then
@@ -250,9 +192,7 @@ begin
         end if;
     end process;
 
-    ------------------------------------------------------------------
-    -- FSM principale di gioco
-    ------------------------------------------------------------------
+    
     process(clk, rst_sync)
     begin
         if rst_sync = '1' then
@@ -266,10 +206,8 @@ begin
             winner       <= '0';
         elsif rising_edge(clk) then
 
-            -- Pulse di default
             ball_reset <= '0';
 
-            -- Toggle colorblind (valido in qualunque stato)
             if btn_colorblind_p = '1' then
                 colorblind <= not colorblind;
             end if;
@@ -281,9 +219,6 @@ begin
 
             case state is
 
-                ------------------------------------------------------
-                -- IDLE: schermata iniziale, attende start
-                ------------------------------------------------------
                 when GS_IDLE =>
                     ball_enable <= '0';
                     if btn_start_p = '1' and mpu_sensor_fault = '0' then
@@ -291,13 +226,10 @@ begin
                         level_select <= "00";
                     end if;
 
-                ------------------------------------------------------
-                -- LEVEL: selezione livello con joystick
-                ------------------------------------------------------
+
                 when GS_LEVEL =>
                     ball_enable <= '0';
 
-                    -- Scorrimento circolare dei 3 livelli
                     if btn_physics_p = '1' then
                         case level_select is
                             when "00"   => level_select <= "01";
@@ -306,23 +238,18 @@ begin
                         end case;
                     end if;
 
-                    -- Start: inizia il livello
                     if btn_start_p = '1' and mpu_sensor_fault = '0' then
                         state       <= GS_PLAYING;
                         timer_secs  <= GAME_TIME;
-                        ball_reset  <= '1';     -- reset posizione pallina
+                        ball_reset  <= '1';
                         ball_enable <= '1';
                         winner      <= '0';
                     end if;
 
-                ------------------------------------------------------
-                -- PLAYING: gioco attivo
-                ------------------------------------------------------
+                    
                 when GS_PLAYING =>
                     ball_enable <= '1';
 
-                    -- Ciclo physics_mode: POS -> VEL -> ACC -> POS
-                    -- (un impulso per ogni pressione del pulsante)
                     if btn_physics_p = '1' then
                         case physics_mode is
                             when "00"   => physics_mode <= "01";
@@ -331,28 +258,23 @@ begin
                         end case;
                     end if;
 
-                    -- Reset: riavvia il livello corrente
                     if btn_reset_p = '1' then
                         timer_secs <= GAME_TIME;
                         ball_reset <= '1';
                     end if;
 
-                    -- Vittoria: pallina raggiunge il target
                     if level_won = '1' then
                         winner      <= '1';
                         state       <= GS_RESULT;
                         ball_enable <= '0';
 
-                    -- Sconfitta: timer esaurito
                     elsif timer_secs = 0 then
                         winner      <= '0';
                         state       <= GS_RESULT;
                         ball_enable <= '0';
                     end if;
 
-                ------------------------------------------------------
-                -- RESULT: YOU WIN / GAME OVER + start per IDLE
-                ------------------------------------------------------
+                    
                 when GS_RESULT =>
                     ball_enable <= '0';
 
@@ -366,9 +288,7 @@ begin
         end if;
     end process;
 
-    ------------------------------------------------------------------
-    -- Motore di gioco + controller HDMI
-    ------------------------------------------------------------------
+    
     u_maze : entity work.create_maze
         generic map(
             SYS_CLK_FREQ => SYS_CLK_FREQ,
@@ -377,22 +297,22 @@ begin
         port map(
             clk          => clk,
             rst          => rst_sync,
-            -- Stato di gioco
+            
             game_state   => state,
             level_select => level_select,
             physics_mode => physics_mode,
             colorblind   => colorblind,
             ball_enable  => ball_enable,
             ball_reset   => ball_reset,
-            -- Sensori (accelerometro del MPU6050)
+            
             acc_x        => acc_x_s,
             acc_y        => acc_y_s,
-            -- Timer
+            
             timer_secs   => timer_secs,
-            -- Vittoria / sconfitta (mostra YOU WIN / GAME OVER)
-            winner       => winner,        -- <-- NUOVO
+            
+            winner       => winner,
             level_won    => level_won,
-            -- HDMI
+            
             hdmi_clk   => hdmi_clk,
             hdmi_de     => hdmi_de,
             hdmi_hsync     => hdmi_hsync,
@@ -404,9 +324,6 @@ begin
             sensor_fault => mpu_sensor_fault
         );
 
-    ------------------------------------------------------------------
-    -- Debug
-    ------------------------------------------------------------------
     dbg_state  <= state;
     dbg_timer  <= timer_secs;
     dbg_winner <= winner;
