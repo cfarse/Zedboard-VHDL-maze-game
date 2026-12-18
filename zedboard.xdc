@@ -1,36 +1,18 @@
-# ---------------------------------------------------------------------------
-# Clock di sistema 100 MHz (oscillatore onboard)
+# Clock di sistema 100 MHz (Bank 13 – 3.3V)
 # ---------------------------------------------------------------------------
 set_property PACKAGE_PIN Y9 [get_ports clk]
 set_property IOSTANDARD LVCMOS33 [get_ports clk]
 create_clock -period 10.000 -name sys_clk [get_ports clk]
 
-# ---------------------------------------------------------------------------
-# Clock generato da MMCM
-# ---------------------------------------------------------------------------
-create_generated_clock -name clk_pixel \
-    -source [get_pins mmcm_inst/CLKIN1] \
-    -divide_by 25 -multiply_by 6.3 \
-    [get_pins mmcm_inst/CLKOUT0]
-
-# ---------------------------------------------------------------------------
-# Clock soprastanti asincroni =>
-# ---------------------------------------------------------------------------
 set_clock_groups -asynchronous \
-    -group [get_clocks -include_generated_clocks sys_clk] \
-    -group [get clocks -include_generated_clocks clk_pixel]
+    -group [get_clocks {sys_clk CLKFBIN}] \
+    -group [get_clocks clk_pixel_mmcm]
 
-# ---------------------------------------------------------------------------
-# Reset di sistema – mappato su SW0 (F22), opzionale.
-# Se non usi un reset esterno, commenta queste due righe e rimuovi
-# la porta 'rst' dal top-level.
-# ---------------------------------------------------------------------------
 set_property PACKAGE_PIN F22 [get_ports rst]
 set_property IOSTANDARD LVCMOS18 [get_ports rst]
-# set_property PULLUP true [get_ports rst]
 
 # ---------------------------------------------------------------------------
-# Pulsanti onboard (Bank 34 – LVCMOS18)
+# Pulsanti onboard (Bank 34 – VADJ = 1.8V di default)
 #   BTNU (T18) -> btn_start_raw
 #   BTNL (N15) -> btn_home_raw
 #   BTNR (R18) -> btn_colorblind_raw
@@ -50,10 +32,10 @@ set_property IOSTANDARD LVCMOS18 [get_ports btn_physics_raw]
 set_property IOSTANDARD LVCMOS18 [get_ports btn_reset_raw]
 
 # ---------------------------------------------------------------------------
-# MPU6050 – bus I2C su Pmod JA
-#   JA1 (Y11) -> mpu_scl
+# MPU6050 – bus I2C su Pmod JA (Bank 13 – 3.3V)
+#   JA1 (Y11)  -> mpu_scl
 #   JA2 (AA11) -> mpu_sda
-# Pull-up esterni da 4.7k: NON dichiarare PULLUP interno.
+# Pull-up da 10k già presenti sulla board Adafruit: nessun PULLUP interno.
 # ---------------------------------------------------------------------------
 set_property PACKAGE_PIN Y11  [get_ports mpu_scl]
 set_property PACKAGE_PIN AA11 [get_ports mpu_sda]
@@ -61,8 +43,7 @@ set_property IOSTANDARD LVCMOS33 [get_ports mpu_scl]
 set_property IOSTANDARD LVCMOS33 [get_ports mpu_sda]
 
 # ---------------------------------------------------------------------------
-# HDMI – ADV7511 (Bank 35, 3.3 V)
-# Pin da ZedBoard Hardware User's Guide, Table 7
+# HDMI – ADV7511 (Bank 33 – 3.3V)
 # ---------------------------------------------------------------------------
 # Clock pixel
 set_property PACKAGE_PIN W18 [get_ports hdmi_clk]
@@ -103,17 +84,6 @@ set_property PACKAGE_PIN Y16  [get_ports hdmi_sda]
 set_property IOSTANDARD LVCMOS33 [get_ports hdmi_scl]
 set_property IOSTANDARD LVCMOS33 [get_ports hdmi_sda]
 
-# Hot Plug Detect
+# Interrupt ADV7511 (HD_INT nel master XDC Digilent)
 set_property PACKAGE_PIN W16 [get_ports hdmi_hpd]
 set_property IOSTANDARD LVCMOS33 [get_ports hdmi_hpd]
-
-# ---------------------------------------------------------------------------
-# Debug (opzionale) – LED onboard.
-# Se non colleghi i segnali dbg_*, commenta queste righe o rimuovili
-# dal top-level.
-# ---------------------------------------------------------------------------
-# set_property PACKAGE_PIN T22 [get_ports {dbg_state[0]}]
-# set_property PACKAGE_PIN T21 [get_ports {dbg_state[1]}]
-# set_property PACKAGE_PIN U22 [get_ports dbg_winner]
-# set_property IOSTANDARD LVCMOS33 [get_ports {dbg_state[*]}]
-# set_property IOSTANDARD LVCMOS33 [get_ports dbg_winner]
